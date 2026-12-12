@@ -101,6 +101,7 @@ end
 -- or the weapon as it comes while the stock view is held.
 local function displayState(s)
     if s.compare then return R.normalize(s.name, {}) end
+    if s.look then return s.look end
     local state = R.copy(s.view.state)
     local option = s.preview
     if option and s.focus then
@@ -184,7 +185,7 @@ local function sendOpen(s)
     if s.view.livery then slots[#slots + 1] = { id = 'livery', label = L('slot.livery'), options = optionsFor(s.name, 'livery') } end
     local weapon = GunsmithCatalog.weapons[s.name]
     send('open', { weapon = { name = s.name, label = weapon.label, group = L('group.' .. weapon.group) },
-        slots = slots, flags = { free = s.view.free, holster = s.view.holster, debug = C.debug == true } })
+        slots = slots, flags = { price = s.view.price, free = s.view.free, holster = s.view.holster, debug = C.debug == true } })
 end
 
 local function sendState(s)
@@ -226,9 +227,8 @@ end
 -- Only what the screen doesn't already show, for what you're doing: the slots
 -- wear their number keys and the drawer its ENTER button. Reset view (R, Y)
 -- still works; it's left off to keep the strip short.
-local function legend(s)
+local function legend(s, pad)
     if not prefs.legend or not (lib and lib.showHelp) then return end
-    local pad = not IsUsingKeyboard(0)
     local mode = (pad and 'pad' or 'keys') .. (s.focus and ' drawer' or '')
     if s.legendMode == mode then return end
     s.legendMode = mode
@@ -271,9 +271,15 @@ local function refreshBench(s)
     dirty()
 end
 
+local function showDrawer(slot)
+    Bench.drawer(slot ~= nil, slot ~= 'tint' and slot ~= 'livery' and slot ~= 'camo')
+end
+
 local function focus(s, slot)
     if slot and not indexOf(visibleSlots(s), slot) then return end
     if s.focus == slot then return end
+    s.look, s.overlay = nil, nil
+    Bench.listed(false)
     s.focus, s.preview = slot, nil
     s.options = slot and optionsFor(s.name, slot) or nil
     s.cursor = slot and (indexOf(s.options, fittedId(s.name, s.view.state, slot)) or 1) or nil
@@ -283,7 +289,7 @@ local function focus(s, slot)
     Bench.setFocus(part and slot or nil)
     -- Part windows for every part slot but camo (its models are paint, with
     -- nothing to show on their own); the page decides the same way.
-    Bench.drawer(slot ~= nil, part and slot ~= 'camo')
+    showDrawer(slot)
     sound('navigate')
     refreshBench(s)
 end
@@ -367,8 +373,8 @@ local function apply(s, index)
         if option.tint then result = await('tint', { token = token, tint = option.tint })
         elseif option.livery then result = await('livery', { token = token, livery = option.livery })
         else result = await('apply', { token = token, slot = slot, component = option.component }) end
-        if session ~= s then return end
         s.pending = false
+        if session ~= s or s.closing then return end
         if type(result.data) == 'table' then adopt(s, result.data) end
         if result.ok then
             local surface = R.SURFACE[slot] or slot == 'tint' or slot == 'livery'
@@ -562,11 +568,12 @@ end
 
 function S.close(instant) finish(instant) end
 
-local function interrupted(s, ped)
-    if IsEntityDead(ped) or IsPedRagdoll(ped) or IsPedFalling(ped) or IsPedInAnyVehicle(ped, true) or IsPedSwimming(ped) then return true end
-    if GetEntityHealth(ped) < s.health then return true end
+local function interrupted(s, ped, now)
+    if ped ~= s.ped or GetEntityHealth(ped) < s.health or IsEntityDead(ped) then return true end
     if not s.holster and GetSelectedPedWeapon(ped) ~= s.hash then return true end
-    return false
+    if s.nextPoseCheck and now < s.nextPoseCheck then return false end
+    s.nextPoseCheck = now + 75
+    return IsPedRagdoll(ped) or IsPedFalling(ped) or IsPedInAnyVehicle(ped, true) or IsPedSwimming(ped)
 end
 
 -- Pad: right stick turns, triggers zoom, bumpers and D-pad left/right change
@@ -574,17 +581,16 @@ end
 -- holding the left stick in shows the stock weapon and clicking the right
 -- one resets the view.
 local PAD = { up = 172, down = 173, left = 174, right = 175, accept = 201, cancel = 202, x = 203, y = 204, lb = 205, rb = 206, ls = 209, rs = 210 }
+local function pressed(c) return IsDisabledControlJustPressed(0, c) end
 local function padInput(s)
-    if IsUsingKeyboard(0) then return end
-    local function pressed(c) return IsDisabledControlJustPressed(0, c) end
     local rx, ry = GetDisabledControlNormal(0, 1), GetDisabledControlNormal(0, 2)
     if math.abs(rx) > 0.12 or math.abs(ry) > 0.12 then Bench.turn(rx * 9.0, ry * 9.0) end
     local zoom = GetDisabledControlNormal(0, 228) - GetDisabledControlNormal(0, 229)
     if math.abs(zoom) > 0.1 then Bench.zoom(zoom * 0.08) end
     if pressed(PAD.left) or pressed(PAD.lb) then stepSlot(s, -1) end
     if pressed(PAD.right) or pressed(PAD.rb) then stepSlot(s, 1) end
-    if pressed(PAD.up) and s.focus then moveCursor(s, s.cursor - 1) end
-    if pressed(PAD.down) and s.focus then moveCursor(s, s.cursor + 1) end
+    if s.focus and pressed(PAD.up) then moveCursor(s, s.cursor - 1) end
+    if s.focus and pressed(PAD.down) then moveCursor(s, s.cursor + 1) end
     if pressed(PAD.accept) then if s.focus then apply(s) else stepSlot(s, 1) end end
     if pressed(PAD.cancel) then if s.focus then focus(s, nil) else finish(false) end end
     if pressed(PAD.x) then Bench.explode(not Bench.isExploded()); sound(Bench.isExploded() and 'remove' or 'navigate'); dirty() end
@@ -605,7 +611,7 @@ local function step(s)
     -- hidden until the copy lands on it (teardown shows it the same frame).
     if s.closing and GetSelectedPedWeapon(ped) == s.hash then SetPedCurrentWeaponVisible(ped, false, false, false, false) end
     if not s.closing then
-        if interrupted(s, ped) then finish(true); return true end
+        if interrupted(s, ped, now) then finish(true); return true end
         -- The page acknowledges every open. Without that it can't show or take
         -- input, so close rather than leave the player behind NUI focus.
         if not s.acked and now - s.sentAt > 2500 then
@@ -614,10 +620,13 @@ local function step(s)
             finish(true)
             return true
         end
-        padInput(s)
-        legend(s)
+        if not s.overlay then
+            local pad = not IsUsingKeyboard(0)
+            if pad then padInput(s) end
+            legend(s, pad)
+        end
         legendClearance(s, now)
-        if s.notice and now - s.notice.at > 2600 then s.notice = nil; dirty() end
+        if s.notice and now - s.notice.at > (s.notice.applied and 8500 or 2600) then s.notice = nil; dirty() end
     end
     local moved = Bench.frame(now, GetFrameTime())
     if Bench.phase() == 'done' then
@@ -759,7 +768,109 @@ if C.padKey then RegisterKeyMapping('cortexgunsmithpad', L('keys.open') .. ' (' 
 
 local function finite(n, lo, hi) return type(n) == 'number' and n == n and n >= lo and n <= hi end
 
+local stationBlips = {}
+CreateThread(function()
+    for _, point in ipairs(C.stations or {}) do
+        if point.blip ~= false and point.coords then
+            local blip = AddBlipForCoord(point.coords.x, point.coords.y, point.coords.z)
+            SetBlipSprite(blip, 110)
+            SetBlipAsShortRange(blip, true)
+            BeginTextCommandSetBlipName('STRING')
+            AddTextComponentSubstringPlayerName(point.label or L('settings.tab'))
+            EndTextCommandSetBlipName(blip)
+            stationBlips[#stationBlips + 1] = blip
+        end
+    end
+end)
+AddEventHandler('onClientResourceStop', function(name)
+    if name ~= GetCurrentResourceName() then return end
+    for _, blip in ipairs(stationBlips) do RemoveBlip(blip) end
+end)
+
+local surfaces = { 'finish', 'camo', 'tint', 'livery' }
+
+local function planLook(s, values)
+    if type(values) ~= 'table' then return nil end
+    local state, edits = R.copy(s.view.state), {}
+    for _, slot in ipairs(surfaces) do
+        local id = values[slot]
+        if id ~= nil then
+            local options = optionsFor(s.name, slot)
+            local option = options[indexOf(options, id) or 0]
+            if not option or (slot == 'tint' and not s.view.tint)
+                or (slot == 'livery' and (not s.view.livery or not state.parts.camo))
+                or (R.SURFACE[slot] and #R.options(s.name, slot) == 0) then return nil end
+            if fittedId(s.name, state, slot) ~= id then
+                if option.tint then state.tint = option.tint
+                elseif option.livery then state.livery = option.livery
+                else
+                    state.parts[slot] = not option.stock and option.component or nil
+                    if slot == 'camo' and not state.parts.camo then state.livery = 0 end
+                end
+                edits[#edits+1] = { slot = slot, option = option }
+            end
+        end
+    end
+    return state, edits
+end
+
+local function look(s, d)
+    if s.overlay ~= 'looks' or s.pending then return end
+    local state, edits = planLook(s, d.values)
+    if not state then notice(s, 'UNSUPPORTED'); return end
+    s.look, s.notice = state, nil
+    refreshBench(s)
+    if d.apply ~= true or #edits == 0 then return end
+    if s.holster and s.holster.state ~= 'done' then notice(s, 'HOLSTER'); return end
+    for _, edit in ipairs(edits) do
+        if not affordable(s, edit.option) then notice(s, 'NO_ITEM'); return end
+    end
+    s.pending = true
+    dirty()
+    CreateThread(function()
+        local failure, count = nil, 0
+        for i, edit in ipairs(edits) do
+            if i > 1 then Wait(150) end
+            if session ~= s or s.closing then break end
+            local o = edit.option
+            local kind = (o.tint and 'tint') or (o.livery and 'livery') or 'apply'
+            local result = await(kind, { token = s.view.token, slot = edit.slot, component = o.component, tint = o.tint, livery = o.livery })
+            if session ~= s or s.closing then break end
+            if result.data then adopt(s, result.data) end
+            if not result.ok then failure = codeOf(result); break end
+            count = count + 1
+        end
+        s.pending, s.look = false, nil
+        if session ~= s or s.closing then return end
+        refreshBench(s)
+        if failure then
+            notice(s, failure)
+            s.notice.applied = count
+            sound('error')
+        else sound('finish'); Bench.flourish(nil) end
+    end)
+end
+
 local INTENTS = {
+    look = look,
+    overlay = function(s, d)
+        if d.mode ~= 'photo' and d.mode ~= 'parts' and d.mode ~= 'looks' and d.mode ~= 'none' then return end
+        if s.focus then
+            if d.mode == 'photo' then
+                showDrawer(nil)
+            elseif s.overlay == 'photo' and d.mode == 'none' then
+                showDrawer(s.focus)
+            else
+                focus(s, nil)
+            end
+        end
+        s.overlay = d.mode ~= 'none' and d.mode or nil
+        if s.overlay ~= 'photo' and s.overlay ~= 'looks' then s.look = nil end
+        s.legendMode = nil
+        if s.overlay then hideLegend() end
+        Bench.listed(s.overlay == 'parts' or s.overlay == 'looks')
+        refreshBench(s)
+    end,
     slot = function(s, d) if type(d.slot) == 'string' then focus(s, d.slot) end end,
     step = function(s, d) if d.delta == 1 or d.delta == -1 then stepSlot(s, d.delta) end end,
     back = function(s) if s.focus then focus(s, nil) else finish(false) end end,
@@ -803,7 +914,7 @@ end)
 RegisterNUICallback('thumbs', function(data, cb)
     cb({ ok = true })
     local s = session
-    if not s or s.closing or type(data) ~= 'table' or data.slot ~= s.focus or type(data.items) ~= 'table' then return end
+    if not s or s.closing or s.overlay == 'photo' or type(data) ~= 'table' or data.slot ~= s.focus or type(data.items) ~= 'table' then return end
     local windows = {}
     for i, w in ipairs(data.items) do
         if i > 32 then break end
@@ -917,42 +1028,4 @@ if C.debug then
         for _, line in ipairs(Bench.report()) do print('[cortex-gunsmith]', line) end
     end, false)
 
-    -- Development hooks (dev/bridge_client.lua) read and drive the real paths.
-    function S.debugState()
-        local s, ped = session, PlayerPedId()
-        local p = C.bench.pose
-        return {
-            open = s ~= nil, opening = opening, nuiReady = nuiReady, nuiFocused = IsNuiFocused(), acked = s and s.acked or false,
-            phase = Bench.phase(), name = s and s.name, focus = s and s.focus, cursor = s and s.cursor,
-            closing = s and s.closing or false, pending = s and s.pending or false,
-            holster = s and s.holster and s.holster.state or nil, reequip = s and s.reequip or nil, slots = s and visibleSlots(s) or nil,
-            free = s and s.view.free, adapterHolster = s and s.view.holster,
-            posePlaying = p and p.dict and IsEntityPlayingAnim(ped, p.dict, p.clip, 3) or false,
-            weapon = GetSelectedPedWeapon(ped), sent = sent, frozen = IsEntityPositionFrozen(ped), camera = Bench.cameraState(),
-            handover = Bench.lastHandover, track = lastTrack, handback = lastReturn, weaponEntity = GetCurrentPedWeaponEntityIndex(ped, 0), legend = s and s.legendPx or nil, legendMode = s and s.legendMode or nil,
-            weaponVisible = (function()
-                local entity = GetCurrentPedWeaponEntityIndex(ped, 0)
-                return entity ~= 0 and DoesEntityExist(entity) and IsEntityVisible(entity) or false
-            end)(),
-        }
-    end
-    function S.intent(data)
-        local s = session
-        if not s or s.closing or type(data) ~= 'table' then return false end
-        local handler = INTENTS[data.type]
-        if not handler then return false end
-        handler(s, data)
-        return true
-    end
-    -- The page alone, fed the messages a real Carbine Mk II session sends
-    -- (no bench, no focus): proves the Lua -> NUI -> render path in CEF.
-    function S.nuiTest(show)
-        if session or opening then return false end
-        if not show then send('close', {}); return true end
-        local name = 'WEAPON_CARBINERIFLE_MK2'
-        local s = { name = name, view = { state = R.normalize(name, {}), owned = {}, free = false, holster = true, tint = true, livery = true }, dirty = true }
-        sendOpen(s)
-        sendState(s)
-        return true
-    end
 end

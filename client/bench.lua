@@ -466,16 +466,18 @@ local function chest(ped) return add(vec(GetEntityCoords(ped)), v(0, 0, 0.45)) e
 -- the rail of part windows on a part slot; Drawer.svelte). `drawer` is the
 -- drawer's width or false. Returns the free band's left edge and width as
 -- fractions of the screen width.
+local listed = false
+function B.listed(on) listed = on end
 local INDEX_U, DRAWER_U, RAIL_U, MARGIN_U = 440, 440, 120, 60
-local function band(drawer)
-    local per = 1 / (1080 * aspect())
-    local left = INDEX_U * per
+local function band(drawer, ratio)
+    local per = 1 / (1080 * (ratio or aspect()))
+    local left = ((drawer or listed) and INDEX_U or MARGIN_U) * per
     return left, max(0.3, 1 - left - (drawer or MARGIN_U) * per)
 end
 
 -- Camera distance that fits the whole weapon in a band of the screen.
-local function fitDistance(b, width)
-    return b.length / (2 * tan(rad(b.fov) * 0.5) * aspect() * 0.82 * width)
+local function fitDistance(b, width, ratio)
+    return b.length / (2 * tan(rad(b.fov) * 0.5) * (ratio or aspect()) * 0.82 * width)
 end
 
 -- Room along a direction, up to `reach` metres.
@@ -651,6 +653,7 @@ end
 
 -- Tear everything down at once (death, resource stop, the end of the outro).
 function B.destroy()
+    listed = false
     local b = bench
     if not b then return end
     bench = nil
@@ -744,6 +747,7 @@ function B.resetView() if bench then B.setFocus(bench.focus) end end
 function B.show(state, instant)
     local b = bench
     if not b then return end
+    b.rest = nil
     b.display = R.copy(state)
     if not instant then return end
     for _, slot in ipairs(R.SLOTS) do
@@ -790,6 +794,7 @@ end
 function B.explode(on)
     local b = bench
     if not b or b.exploded == on or b.phase ~= 'idle' and on then return end
+    b.rest = nil
     b.exploded = on
     local now, i = GetGameTimer(), 0
     for _, slot in ipairs(R.SLOTS) do
@@ -984,6 +989,7 @@ function B.thumbs(slot, windows, well)
         for _, t in pairs(b.thumbs) do dropEntity(t.entity) end
         b.thumbs, b.thumbSlot = {}, slot
     end
+    b.rest = nil
     b.well = slot and well or nil
     if not slot then return end
     local seen = {}
@@ -1077,6 +1083,8 @@ end
 -- Frame ---------------------------------------------------------------------------------
 
 local function setCamera(b, pos, dir, fov)
+    if b.camPos == pos and b.camDir == dir and b.fovNow == fov then return end
+    b.keyLight = nil
     local rot = Rig.lookRotation(dir)
     SetCamCoord(b.cam, pos.x, pos.y, pos.z)
     SetCamRot(b.cam, rot.x, 0.0, rot.z, 2)
@@ -1100,7 +1108,8 @@ end
 local function light(b)
     local L = C.bench.light
     if not L or not L.enabled or not b.camPos then return end
-    local key = add(add(b.camPos, scale(UP, 0.42)), scale(b.camRight, -0.28))
+    local key = b.keyLight or add(add(b.camPos, scale(UP, 0.42)), scale(b.camRight, -0.28))
+    if b.phase == 'idle' then b.keyLight = key end
     local c = L.colour
     DrawLightWithRange(key.x, key.y, key.z, floor(c[1]), floor(c[2]), floor(c[3]), L.range + 0.0, L.intensity * (1.0 + b.pulse) + 0.0)
 end
@@ -1120,10 +1129,36 @@ local function anchorLocal(b, seat)
     return base
 end
 
+local function atRest(b)
+    return b.phase == 'idle' and not b.fling and not b.spin.startAt and not b.flash and b.pulse == 0
+        and not b.drawer and not b.focus and not b.well and not next(b.thumbs) and not b.plateShown
+        and not Rig.springActive(b.rise) and not Rig.springActive(b.jolt) and not Rig.springActive(b.kick)
+        and abs(b.yaw.target - b.yaw.now) < 1e-7 and abs(b.pitch.target - b.pitch.now) < 1e-7
+        and abs(b.zoom.target - b.zoom.now) < 1e-7
+end
+
 -- Advance one frame. Returns true when something on screen moved.
 function B.frame(now, dt)
     local b = bench
     if not b then return false end
+    local ratio
+    if b.rest and b.restListed == listed and atRest(b) then
+        if now >= b.nextAspectCheck then
+            ratio = aspect()
+            b.nextAspectCheck = now + 200
+        end
+    else
+        b.rest = nil
+    end
+    if b.rest and (not ratio or b.rest == ratio) then
+        SetEntityLocallyInvisible(b.ped)
+        if C.bench.dof then SetUseHiDof() end
+        light(b)
+        beam(b, dt)
+        return false
+    end
+    b.rest = nil
+    ratio = ratio or aspect()
     local a = approach(12.0, dt)
     local turning = abs(b.yaw.target - b.yaw.now) > 1e-4 or abs(b.pitch.target - b.pitch.now) > 1e-4
     b.yaw.now = b.yaw.now + (b.yaw.target - b.yaw.now) * a
@@ -1151,14 +1186,15 @@ function B.frame(now, dt)
     -- the NUI columns, centred in that band; an open part is marked, not
     -- zoomed to. Zooming in brings the weapon closer and slides the open part
     -- towards the middle, all the way by 60% zoom.
-    local left, width = band(b.drawer)
+    local left, width = band(b.drawer, ratio)
     local seat = b.seats[b.focus or '']
     local lean = seat and not seat.surface and clamp01((1 - b.zoom.now) / 0.4) or 0
-    b.d = b.d + (fitDistance(b, width) * b.zoom.now - b.d) * approach(9.0, dt)
-    b.cx = b.cx + (left + width * 0.5 - b.cx) * approach(8.0, dt)
+    local distance, middle = fitDistance(b, width, ratio) * b.zoom.now, left + width * 0.5
+    b.d = b.d + (distance - b.d) * approach(9.0, dt)
+    b.cx = b.cx + (middle - b.cx) * approach(8.0, dt)
     local aim = lean > 0 and scale(rotate(orientation(b), sub(anchorLocal(b, seat), b.centreL)), lean) or v(0, 0, 0)
     b.off = Rig.lerp(b.off, aim, approach(10.0, dt))
-    local pan = (1 - 2 * b.cx) * b.d * tan(rad(b.fov) * 0.5) * aspect()
+    local pan = (1 - 2 * b.cx) * b.d * tan(rad(b.fov) * 0.5) * ratio
     b.P = sub(add(add(b.eye, scale(b.camF, b.d)), scale(b.camRight, -pan)), b.off)
 
     local q, centre
@@ -1230,6 +1266,13 @@ function B.frame(now, dt)
     light(b)
     beam(b, dt)
     flash(b, now)
+    if not moved and atRest(b) and abs(distance - b.d) < 1e-7 and abs(middle - b.cx) < 1e-7 and length(b.off) < 1e-7 then
+        local ready = true
+        for slot, current in pairs(b.seats) do
+            if #current.proxies > 0 or current.shown ~= wanted(b, slot) then ready = false; break end
+        end
+        if ready then b.rest, b.restListed, b.nextAspectCheck = ratio, listed, now + 200 end
+    end
     return moved or b.phase ~= 'idle'
 end
 
@@ -1330,7 +1373,7 @@ function B.cameraState()
         end
         thumbs[id] = { shown = t.shown, size = { r(2 * h.x), r(2 * h.y), r(2 * h.z) }, scale = t.scale and r(t.scale) or false, span = span }
     end
-    return { fromEyes = r(length(sub(b.camPos, b.eye))), weapon = r(length(sub(add(b.P, b.off), b.eye))), fov = r(b.fovNow),
+    return { resting = b.rest ~= nil, fromEyes = r(length(sub(b.camPos, b.eye))), weapon = r(length(sub(add(b.P, b.off), b.eye))), fov = r(b.fovNow),
         phase = b.phase, drawer = b.drawer,
         gun = gun and { r(gun[1]), r(gun[2]), r(gun[3]), r(gun[4]) } or false, band = { r(left), r(left + width) },
         zoom = r(b.zoom.now), focus = b.focus or false, thumbs = thumbs, well = b.well ~= nil, plate = b.plateShown == true }

@@ -159,12 +159,19 @@ function qb.weapon(src, claim)
     local player = qbPlayer(src)
     if not player then return nil, 'NOT_READY' end
     local items = player.PlayerData.items or {}
-    local item = type(claim) == 'table' and math.type(claim.slot) == 'integer' and items[claim.slot] or nil
+    local item
+    for _, candidate in pairs(items) do
+        if type(candidate) == 'table' and tostring(candidate.name):upper() == claim.name then
+            if item then return false, 'AMBIGUOUS' end
+            item = candidate
+        end
+    end
     if not item or type(item.name) ~= 'string' or item.name:upper() ~= tostring(claim.name):upper() then
         return false, 'NO_WEAPON'
     end
     if not Rules.weapon(item.name) then return false, 'NO_WEAPON' end
-    return { name = item.name:upper(), slot = claim.slot, metadata = copy(item.info or {}) }
+    if math.type(item.slot) ~= 'integer' or items[item.slot] ~= item then return false, 'STALE' end
+    return { name = item.name:upper(), slot = item.slot, id = item.info and (item.info.serie or item.info.serial), metadata = copy(item.info or {}) }
 end
 
 function qb.state(_, weapon)
@@ -205,7 +212,7 @@ function qb.commit(src, weapon, change)
     end
     local item = player.PlayerData.items[weapon.slot]
     if not item or tostring(item.name):upper() ~= weapon.name
-        or type(item.info) == 'table' and item.info.serial ~= weapon.metadata.serial then return false, 'STALE' end
+        or (item.info and (item.info.serie or item.info.serial)) ~= weapon.id then return false, 'STALE' end
     if take and call(function() return player.Functions.RemoveItem(take, 1, false, RESOURCE) end) ~= true then return false, 'NO_ITEM' end
     item = player.PlayerData.items[weapon.slot]
     local before = copy(item.info or {})
@@ -222,8 +229,9 @@ function qb.commit(src, weapon, change)
     info.gunsmithLivery = change.next.livery ~= 0 and change.next.livery or nil
     local items = player.PlayerData.items
     items[weapon.slot].info = info
-    local set = call(function() player.Functions.SetInventory(items, true); return true end)
+    local set = call(function() return player.Functions.SetInventory(items, true) ~= false end)
     if not set then
+        items[weapon.slot].info = before
         if take then call(function() return player.Functions.AddItem(take, 1, false, nil, RESOURCE) end) end
         return nil, 'UNKNOWN'
     end
@@ -232,8 +240,7 @@ function qb.commit(src, weapon, change)
         local undone = call(function()
             local now = player.PlayerData.items
             now[weapon.slot].info = before
-            player.Functions.SetInventory(now, true)
-            return true
+            return player.Functions.SetInventory(now, true) ~= false
         end)
         if undone then
             if take then call(function() return player.Functions.AddItem(take, 1, false, nil, RESOURCE) end) end
@@ -263,7 +270,8 @@ local esxAdapter = {
 
 -- ESX component name <-> GTA component hash for one weapon.
 local function esxComponents(name)
-    local config = call(function() return esx().GetWeapon(name) end)
+    local first, second = call(function() return esx().GetWeapon(name) end)
+    local config = type(second) == 'table' and second or first
     local byHash, byName = {}, {}
     for _, entry in ipairs(type(config) == 'table' and config.components or {}) do
         if type(entry.hash) == 'number' or type(entry.hash) == 'string' then
@@ -320,20 +328,49 @@ function esxAdapter.commit(src, weapon, change)
     local new = change.kind == 'part' and change.next.parts[change.slot] or nil
     if new and not esxName(new) then return false, 'UNSUPPORTED' end
     local take, give = B.itemName(change.take), B.itemName(change.give)
-    if take then
-        local entry = call(function() return player.getInventoryItem(take) end)
-        if type(entry) ~= 'table' or (entry.count or 0) < 1 then return false, 'NO_ITEM' end
+    local function count(item)
+        local entry = item and player.getInventoryItem(item)
+        return entry and entry.count or 0
     end
-    if give and call(function() return player.canCarryItem(give, 1) end) == false then return false, 'NO_ROOM' end
-    if call(function() return player.hasWeapon(weapon.name) end) ~= true then return false, 'STALE' end
-    if take then call(function() player.removeInventoryItem(take, 1) end) end
-    if change.kind == 'part' then
-        if old and esxName(old) then call(function() player.removeWeaponComponent(weapon.name, esxName(old)) end) end
-        if new then call(function() player.addWeaponComponent(weapon.name, esxName(new)) end) end
-    elseif change.kind == 'tint' then
-        call(function() player.setWeaponTint(weapon.name, change.next.tint) end)
+    local function current()
+        local fresh = esxAdapter.weapon(src, weapon)
+        return fresh and esxAdapter.state(src, fresh)
     end
-    if give then call(function() player.addInventoryItem(give, 1) end) end
+    local initial = current()
+    if not initial or not Rules.same(initial, esxAdapter.state(src, weapon)) then return false, 'STALE' end
+    local before, returned = count(take), count(give)
+    if take and before < 1 then return false, 'NO_ITEM' end
+    if give and not player.canCarryItem(give, 1) then return false, 'NO_ROOM' end
+    local function update(from, to, tint)
+        if change.kind == 'tint' then player.setWeaponTint(weapon.name, tint); return end
+        if from then player.removeWeaponComponent(weapon.name, esxName(from)) end
+        if to then player.addWeaponComponent(weapon.name, esxName(to)) end
+    end
+    local ok, committed = pcall(function()
+        if take then
+            player.removeInventoryItem(take, 1)
+            if count(take) ~= before - 1 then return false end
+        end
+        update(old, new, change.next.tint)
+        local after = current()
+        if not after or not Rules.same(after, change.next) then return false end
+        if give then
+            player.addInventoryItem(give, 1)
+            if count(give) ~= returned + 1 then return false end
+        end
+        return true
+    end)
+    if not ok or not committed then
+        local restored, verified = pcall(function()
+            if give and count(give) == returned + 1 then player.removeInventoryItem(give, 1) end
+            local now = current()
+            if now and not Rules.same(now, initial) then update(now.parts[change.slot], old, initial.tint) end
+            if take and count(take) == before - 1 then player.addInventoryItem(take, 1) end
+            return Rules.same(current(), initial) and count(take) == before and count(give) == returned
+        end)
+        if not restored or not verified then log('ESX rollback needs inspection for player', src) end
+        return nil, 'UNKNOWN'
+    end
     return true
 end
 
@@ -384,6 +421,7 @@ end
 -- Selection ---------------------------------------------------------------------------
 
 B.adapters = { ox = ox, qb = qb, esx = esxAdapter, standalone = standalone }
+local inventoryDetected = false
 local ORDER = { 'ox', 'qb', 'esx' }
 
 function B.pick()
@@ -394,8 +432,9 @@ function B.pick()
         return nil
     end
     for _, name in ipairs(ORDER) do
-        if B.adapters[name].ready() then return B.adapters[name] end
+        if B.adapters[name].ready() then inventoryDetected = true; return B.adapters[name] end
     end
+    if inventoryDetected or started('qbx_core') then return nil end
     return standalone
 end
 

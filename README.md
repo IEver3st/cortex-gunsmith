@@ -1,25 +1,23 @@
 # Cortex Gunsmith
 
-[![Cortex Gunsmith](media/preview.gif)](https://gsdmods.com/scripts/cortex-gunsmith?utm_source=github&utm_medium=readme&utm_campaign=cortex-gunsmith)
+**[Download the latest release](https://github.com/IEver3st/cortex-gunsmith/releases/latest)** · [Product Page](https://gsdmods.com/scripts/cortex-gunsmith?utm_source=github&utm_medium=readme&utm_campaign=cortex-gunsmith) · [All Cortex scripts](https://gsdmods.com/scripts?utm_source=github&utm_medium=readme&utm_campaign=cortex-gunsmith) · [Docs](https://gsdmods.com/docs?utm_source=github&utm_medium=readme&utm_campaign=cortex-gunsmith) · [Discord](https://discord.com/invite/gsdmods)
 
-**[Download Latest Release (v1.0.1)](https://github.com/IEver3st/cortex-gunsmith/releases/latest)** · [Product Page](https://gsdmods.com/scripts/cortex-gunsmith?utm_source=github&utm_medium=readme&utm_campaign=cortex-gunsmith) · [All 36 Cortex Scripts](https://gsdmods.com/scripts?utm_source=github&utm_medium=readme&utm_campaign=cortex-gunsmith) · [Docs](https://gsdmods.com/docs?utm_source=github&utm_medium=readme&utm_campaign=cortex-gunsmith) · [Discord](https://discord.com/invite/gsdmods)
+> **Free download.** Get the versioned ZIP from [GitHub Releases](https://github.com/IEver3st/cortex-gunsmith/releases/latest). The archive includes the compiled interface. No checkout, Asset Escrow or web build is required.
 
-> **Free direct download — no Tebex checkout or Asset Escrow required.** Download the ready-to-drop `cortex-gunsmith-1.0.1.zip` from [GitHub Releases](https://github.com/IEver3st/cortex-gunsmith/releases/latest) and extract `cortex-gunsmith` into your FiveM `resources/` folder.
+Press **F9** to open Spotlight on a supported GTA model. Drag to rotate, scroll to zoom and hover a pin to see its current selection. Press **Tab** for the full list, including appearance options. **V** opens Looks where available. **P** hides the interface for a screenshot. Press P again or Esc to return.
 
-A 3D gunsmith bench for any weapon, no workbench needed. Hold a weapon and press F9: the view drops into first person, you're locked in place, and the weapon leaves your hands to float in front of your eyes on the game's own model, lit, with real depth of field behind it. Turn it with the mouse, zoom in, and pick a slot: every part that fits it is listed beside its own model. The old part slides off along its rail and the new one clicks into place, with the weapon kicking under your hand. Strip it down and every part spreads out along its axis with its name on a tag. Tints and Mk II camo colours change the real finish, and the stat bars show what a part does before you fit it. Fling the weapon and it keeps turning. A fitted flashlight switches on and lights the street. Fire a blank to see the muzzle flash, the smoke and the case fly; a suppressor all but hides the flash. Hold C to see the weapon as it came from the factory, and let go to get your build back. A controller rumbles as each part goes on.
-
-Mid-fight there's no time for a bench, so there's a quick swap as well. Hold its key and the weapon's parts show beside your crosshair. Scroll to one, click to step it to the next part you carry (or take it off), and let go. Everything is fitted at once, and you keep moving and aiming the whole time.
+You can save up to eight looks per model in the local FiveM browser profile. Select a saved look or paste its code to preview it before applying. Codes carry cosmetic choices only. They grant no items. The server checks each edit separately. If a later edit fails, earlier edits and their fees remain. Clearing the browser profile can erase local looks, so copy the codes you want to keep.
 
 ## Requirements
 
 - [Cortex Lib](https://github.com/IEver3st/cortex-lib/releases/latest) 3.4.0 or newer (free)
 - OneSync
-- Qbox with ox_inventory, or no inventory at all: without one the bench runs standalone and every part is free.
+- Qbox with ox_inventory, or standalone with no inventory. For Qbox without ox_inventory, explicitly select `Config.inventory = 'standalone'` to run free of item requirements.
 - Experimental: QBCore and ESX (see Items).
 
 ## Install
 
-1. Put `cortex-gunsmith` in your resources. Keep the folder name. Start it after Cortex Lib and your inventory:
+1. Extract the ZIP into your FiveM resources directory. Keep the folder named `cortex-gunsmith` with `fxmanifest.lua` directly inside. Start it after Cortex Lib, the inventory you use and any game packs. This example uses ox_inventory. Omit that line on standalone servers.
 
    ```cfg
    ensure cortex-lib
@@ -29,7 +27,7 @@ Mid-fight there's no time for a bench, so there's a quick swap as well. Hold its
 
 2. Parts are attachment items (see Items). Fitting one takes it from the player's inventory and taking it off gives it back. Standalone servers need no items: every part is free.
 
-Restart the whole server after adding items.
+3. Restart the server after adding items. Run `gunsmith_check` in the server console to see the selected adapter, imported models and any missing item names. Standalone mode has no item registry.
 
 ## Items
 
@@ -58,6 +56,9 @@ With `Config.openOnUse = true`, using a part item while holding a weapon opens t
 | Action | Keyboard and mouse | Controller |
 | --- | --- | --- |
 | Open / close the bench | F9, or `/gunsmith` | Bind under Settings > Key Bindings > FiveM |
+| Toggle the parts list | Tab | Cycle slots with LB / RB |
+| Saved looks and share codes | V | Keyboard and mouse |
+| Photo mode | P, Esc to return | Keyboard and mouse |
 | Turn the weapon | Drag (let go mid-drag to fling it) | Right stick |
 | Zoom (in on the open part) | Mouse wheel | LT / RT |
 | Pick a slot | 1 to 9, click a slot or its keycap | LB / RB, D-pad left / right |
@@ -112,9 +113,34 @@ Everything is in `config.lua`:
 
 `shared/catalog.lua` lists every weapon, part, slot and item. You can edit labels or add a part there. A part without an item can only be fitted on standalone servers.
 
-These files stay readable in the escrowed release: `config.lua`, `locales/*.json`, `shared/locale.lua`, `shared/catalog.lua` and `install/ox_inventory.lua`. The rest of the Lua is encrypted.
+### Game packs
+
+On startup Gunsmith reads supported FiveM `WEAPONINFO_FILE` and `WEAPONINFO_FILE_PATCH` metadata from running resources. Existing catalogue entries win. Packs need readable XML and supported attachment points or the default tint palette. If a manifest only exposes wildcards, list concrete files and restart Gunsmith.
+
+```lua
+Config.packs.files['my-pack'] = { 'data/weapons.meta' }
+Config.packs.ignore['other-pack'] = true
+Config.packs.components.COMPONENT_EXAMPLE = { slot = 'finish', item = 'my-finish', label = 'Sunset' }
+```
+
+Set `Config.packs.enabled = false` to disable imports. `Config.autoItems` matches unique registry names that differ only in case, hyphens or underscores. Explicit `Config.items` mappings take priority. Add any missing items to your inventory yourself. Restart Gunsmith after changing a pack or mappings.
+
+### RP stations
+
+By default the bench opens anywhere for free. A nonempty station list restricts access to those locations and disables quick swap. The server checks range, job grade and optional ACE on access and on each edit. The closest station in range wins. Example with a minimum job grade of 1 and a cash fee of 50 per saved edit in the game economy.
+
+```lua
+Config.stations = {
+    { coords = vector3(22.0, -1107.0, 29.8), radius = 2.0, label = 'Workshop',
+      jobs = { mechanic = 1 }, price = 50, blip = true }
+}
+```
+
+Replace the example coordinates for your map. Omit `jobs` for public use. Add `ace = 'gunsmith.use'` for an ACE gate. Set `blip = false` to hide the map marker. Jobs and cash require a supported framework. Use zero fees without an economy.
 
 ### Language
+
+Choose `en`, `es`, `pt-BR`, `fr` or `de`. This translates controls, status messages and menus. Model names and option labels come from the catalogue or pack.
 
 Set `Config.Locale`, or switch without editing files with `setr cortex_gunsmith_locale <code>` in `server.cfg`. Text comes from `locales/<code>.json` (flat keys, `{placeholders}`), and missing keys fall back to English. To add a language, copy `en.json` and translate the values.
 
@@ -141,13 +167,13 @@ exports['cortex-gunsmith']:useItem(event, item, inventory) -- ox_inventory item 
 
 ## Troubleshooting
 
-- **`You lack the required entitlement`:** the server's license key doesn't belong to the Cfx.re account that claimed Cortex Gunsmith. Claim it with that account, or generate the key on it.
-- **`Failed to verify protected resource` or `Error parsing script`:** the encrypted files were damaged on upload. FileZilla in ASCII or auto mode does this. Download it again from the portal and upload in binary mode (or use WinSCP).
+- **Missing UI or files**. Use the versioned release ZIP, check for nested folders and confirm that `web/dist/index.html` is present.
+- **Missing pack**. Check the server console after start, the pack's start order and the explicit paths above.
 - **The bench doesn't open:** hold a weapon first. It won't open in a vehicle, while swimming or falling, or for weapons in `Config.blockedWeapons`. Check the key under Settings > Key Bindings > FiveM.
 
 ## License
 
-Free Use License: free to use on servers whose license key belongs to the Cfx.re account that claimed it, including commercial servers. You may edit the readable files listed under Configuration. You may not sell, share or redistribute it. See `LICENSE`.
+The Free Use License allows you to run Gunsmith on FiveM servers you own or administer, including commercial servers. You can read and edit the files for your server. Share the official download link. Resale and redistribution are prohibited. See [LICENSE](LICENSE) for the full terms.
 
 ## More from Cortex
 

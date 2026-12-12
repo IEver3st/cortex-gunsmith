@@ -284,6 +284,7 @@ local function begin()
     local why = K.blocked(ped)
     if why then K.notify(why); return end
     local weapon = GetSelectedPedWeapon(ped)
+    if next(Config.stations or {}) then return end
     local name = Apply.nameFor(weapon)
     if not name then K.notify('notify.noWeapon'); return end
     for _, blockedName in ipairs(C.blockedWeapons or {}) do
@@ -370,31 +371,3 @@ AddEventHandler('onClientResourceStop', function(name)
     if name == GetCurrentResourceName() and quick then cancel(quick) end
 end)
 
-if C.debug then
-    -- Development hooks (dev/bridge_client.lua): hold, step and let go as a
-    -- player would, and read what the swap is doing.
-    S.quickTest = { begin = begin, release = release,
-        step = function(kind)
-            local q = quick
-            if not q or q.phase ~= 'open' then return false end
-            if kind == 'down' or kind == 'up' then
-                q.cursor = (q.cursor - 1 + (kind == 'down' and 1 or -1)) % #q.rows + 1
-            else
-                local row = q.rows[q.cursor]
-                local next = R.nextChoice(#row.options, row.chosen, function(i) return allowed(q, row, i) end)
-                if not next then return false end
-                row.chosen = next
-            end
-            show(q)
-            return true
-        end,
-        state = function()
-            local q = quick or handing
-            if not q then return { active = false } end
-            local rows = {}
-            for i, row in ipairs(q.rows) do rows[i] = { slot = row.slot, fitted = row.options[row.fitted].id, chosen = row.options[row.chosen].id } end
-            return { active = quick ~= nil, phase = q.phase, cursor = q.cursor, rows = rows, view = q.view ~= nil,
-                holster = q.holster and q.holster.state or nil, reequip = q.reequip }
-        end,
-    }
-end

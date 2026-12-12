@@ -26,6 +26,9 @@ Config.access = false
 
 -- Spawn names that never open the bench.
 Config.blockedWeapons = {}
+Config.stations = {}
+Config.packs = { enabled = true, files = {}, components = {}, ignore = {} }
+Config.autoItems = true
 
 -- Inventory --------------------------------------------------------------------
 

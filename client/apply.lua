@@ -10,6 +10,28 @@ local A = GunsmithApply
 
 local names = {}
 for name in pairs(GunsmithCatalog.weapons) do names[hash(name)] = name end
+CreateThread(function()
+    if C.packs and C.packs.enabled == false then return end
+    while not NetworkIsSessionStarted() do Wait(250) end
+    local packs
+    for attempt = 1, 3 do
+        local ok, response = pcall(function() return lib.callback.await(RESOURCE .. ':packs', false, {}) end)
+        if ok and type(response) == 'table' then packs = response; break end
+        if attempt < 3 then Wait(2250) end
+    end
+    if not packs then return end
+    for key, weapon in pairs(packs) do
+        if not GunsmithCatalog.weapons[key] then
+            if L('group.' .. weapon.group) == 'group.' .. weapon.group then weapon.group = 'custom' end
+            GunsmithCatalog.weapons[key] = weapon
+            names[hash(key)] = key
+            for _, part in ipairs(weapon.parts) do
+                if part.item then GunsmithCatalog.items[part.item] = { slot = part.slot, label = part.label } end
+            end
+        end
+    end
+    A.forget()
+end)
 function A.nameFor(weaponHash) return names[weaponHash] end
 
 local function pedLivery(ped, weapon, component, colour)

@@ -2,7 +2,6 @@
   "keys.open": "Gunsmith: open the bench",
   "keys.controller": "controller",
   "keys.quick": "Gunsmith: quick swap (hold)",
-
   "legend.turn": "Turn",
   "legend.zoom": "Zoom",
   "legend.slot": "Part",
@@ -15,7 +14,6 @@
   "legend.back": "Back",
   "legend.drag": "DRAG",
   "legend.wheel": "WHEEL",
-
   "notify.cannot": "You can't work on a weapon right now.",
   "notify.vehicle": "Step out of the vehicle first.",
   "notify.water": "Get out of the water first.",
@@ -28,10 +26,8 @@
   "notify.noFit": "Hold a weapon that takes this part.",
   "notify.reequip": "Couldn't put the weapon back in your hands. It's in your inventory.",
   "notify.nothing": "Nothing on this weapon can be changed.",
-
   "quick.choose": "Choose",
   "quick.release": "Let go to fit",
-
   "code.NO_WEAPON": "Hold the weapon you want to work on.",
   "code.STALE": "Your weapon changed. Open the bench again.",
   "code.NO_ITEM": "You don't have that part.",
@@ -49,7 +45,6 @@
   "code.INVALID_TINT": "That tint isn't available for this weapon.",
   "code.INVALID_LIVERY": "Fit a camo before choosing its colour.",
   "code.NO_SESSION": "The bench closed. Open it again.",
-
   "slot.muzzle": "Muzzle",
   "slot.barrel": "Barrel",
   "slot.optic": "Optic",
@@ -60,7 +55,6 @@
   "slot.camo": "Camo",
   "slot.tint": "Tint",
   "slot.livery": "Camo colour",
-
   "group.pistol": "Pistol",
   "group.smg": "SMG",
   "group.rifle": "Rifle",
@@ -70,15 +64,12 @@
   "group.heavy": "Heavy",
   "group.melee": "Melee",
   "group.stungun": "Stun gun",
-
   "option.none": "None",
-
   "stat.damage": "Damage",
   "stat.speed": "Fire rate",
   "stat.capacity": "Capacity",
   "stat.accuracy": "Accuracy",
   "stat.range": "Range",
-
   "ui.fitted": "Fitted",
   "ui.stock": "Stock",
   "ui.free": "Free",
@@ -92,10 +83,30 @@
   "ui.stripped": "Stripped down",
   "ui.parts": "Parts",
   "ui.nothing": "Nothing on this weapon can be changed.",
-
   "settings.tab": "Gunsmith",
   "settings.legend": "Show controls",
-  "settings.legend.help": "The key legend along the bottom while the bench is open.",
+  "settings.legend.help": "Lists the bench keys at the bottom while the bench is open, such as turn, zoom, explode, compare and back. Also shows the choose and step hints beside the quick swap slots. Off hides both.",
   "settings.dof": "Depth of field",
-  "settings.dof.help": "Blurs everything behind the weapon. Turn off if the bench feels slow."
+  "settings.dof.help": "Blurs the background behind the weapon on the bench so the parts stand out. Takes effect the next time you open the bench. Turn it off if the bench feels slow.",
+  "code.STATION": "Visit a gunsmith station first.",
+  "code.CASH": "Not enough cash.",
+  "code.AMBIGUOUS": "Store the duplicate weapon before opening the bench.",
+  "group.custom": "Custom",
+  "ui.photo": "Photo",
+  "ui.looks": "Looks",
+  "ui.name": "Name this look",
+  "ui.code": "Share code",
+  "ui.copy": "Copy",
+  "ui.copied": "Code copied",
+  "ui.copyHint": "Use Ctrl+C to copy",
+  "ui.save": "Save",
+  "ui.saveFailed": "Could not save on this device.",
+  "ui.delete": "Delete",
+  "ui.duplicate": "Choose a different name.",
+  "ui.invalid": "Invalid code for this model.",
+  "ui.apply": "Apply",
+  "ui.reset": "Reset",
+  "ui.fee": "${amount} per change",
+  "ui.applied": "{count} saved · ${amount} charged",
+  "ui.separate": "Changes are saved one at a time. If one fails, earlier changes stay."
 }

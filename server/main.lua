@@ -59,7 +59,7 @@ end
 local function view(session)
     local adapter = session.adapter
     return {
-        token = session.token, weapon = session.name, adapter = adapter.name,
+        token = session.token, weapon = session.name, adapter = adapter.name, price = session.price,
         holster = adapter.holster == true, free = adapter.free == true,
         tint = C.tint.enabled ~= false and adapter.tint == true and R.tintCount(session.name) > 0,
         tintItem = C.tint.item and true or false,
@@ -82,7 +82,11 @@ local function refresh(src, session, planned)
     local weapon = adapter.weapon(src, session.claim)
     if weapon and sameItem(weapon, session.weapon) then
         session.weapon = weapon
-        session.state = adapter.state(src, weapon)
+        if adapter.name == 'standalone' and not C.standalone.remember then
+            session.state = planned or session.state
+        else
+            session.state = adapter.state(src, weapon)
+        end
     elseif planned then
         session.state = planned
     end
@@ -95,6 +99,9 @@ local function sessionFor(src, payload)
     local session = sessions[src]
     if not session or type(payload) ~= 'table' or payload.token ~= session.token then return nil, 'NO_SESSION' end
     if session.busy then return nil, 'BUSY' end
+    if not allowed(src) then return nil, 'ACCESS' end
+    local station, code = GunsmithStations.check(src, session.station)
+    if not station then return nil, code end
     if not session.adapter.holster and not holding(src, session.name) then return nil, 'NO_WEAPON' end
     return session
 end
@@ -113,11 +120,20 @@ local function change(src, session, kind, next, exchange, slot)
     end
     session.busy = true
     -- A raising adapter must never leave the session busy for good.
+    local paid, accepted, refund = pcall(GunsmithStations.pay, src, session.price)
+    if not paid or not accepted then
+        session.busy = false
+        return fail(paid and 'CASH' or 'UNKNOWN', view(session))
+    end
     local called, done, code = pcall(session.adapter.commit, src, session.weapon,
         { kind = kind, slot = slot, next = next, take = exchange.take, give = exchange.give })
     if not called then
         log(('%s write raised for player %d: %s'):format(session.adapter.name, src, tostring(done)))
         done, code = nil, 'UNKNOWN'
+    end
+    if done ~= true and refund then
+        local refunded, success = pcall(refund)
+        if not refunded or not success then log(('Refund failed for player %d, $%d'):format(src, session.price)) end
     end
     local outcome = done == true
     local unknown = done == nil
@@ -135,6 +151,8 @@ end
 lib.callback.register(RESOURCE .. ':open', function(src, payload)
     if limited(src, 'open', 600) then return fail('BUSY') end
     if not allowed(src) then return fail('ACCESS') end
+    local station, price = GunsmithStations.check(src)
+    if not station then return fail(price) end
     local claim = claimFrom(payload)
     if not claim or not R.weapon(claim.name) then return fail('NO_WEAPON') end
     if blocked[claim.name] then return fail('BLOCKED') end
@@ -146,7 +164,7 @@ lib.callback.register(RESOURCE .. ':open', function(src, payload)
     if not weapon then return fail(code or 'NOT_READY') end
     if weapon.name ~= claim.name then return fail('STALE') end
     if adapter.holster and not weapon.equipped then return fail('STALE') end
-    local session = { token = token(), adapter = adapter, name = weapon.name, claim = claim, weapon = weapon, busy = false }
+    local session = { token = token(), station = station, price = price, adapter = adapter, name = weapon.name, claim = claim, weapon = weapon, busy = false }
     session.state = adapter.state(src, weapon)
     session.owned = adapter.owned(src, weapon, B.partItems(weapon.name)) or {}
     sessions[src] = session
@@ -191,7 +209,7 @@ end)
 
 lib.callback.register(RESOURCE .. ':close', function(src, payload)
     local session = sessions[src]
-    if session and type(payload) == 'table' and payload.token == session.token then sessions[src] = nil end
+    if session and not session.busy and type(payload) == 'table' and payload.token == session.token then sessions[src] = nil end
     return ok()
 end)
 
@@ -276,7 +294,7 @@ end)
 
 local WATCHED = { ox_inventory = true, ['qb-core'] = true, qbx_core = true, es_extended = true }
 -- The inventory resource each adapter reads its sessions from.
-local SOURCE = { ox = 'ox_inventory' }
+local SOURCE = { ox = 'ox_inventory', qb = 'qb-core', esx = 'es_extended' }
 AddEventHandler('onResourceStart', function(name)
     if name ~= RESOURCE and WATCHED[name] then
         CreateThread(function() Wait(500); B.reset(); registerUse() end)
